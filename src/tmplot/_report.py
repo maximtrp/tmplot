@@ -250,7 +250,7 @@ def report(
     if topics_labels is not None and len(topics_labels) != len(topics_ids):
         raise ValueError("topics_labels length must match the number of topics")
     topics_labels = topics_ids if topics_labels is None else topics_labels
-    select_topic = wdg.Dropdown(options=list(zip(topics_labels, topics_ids)), value=0)
+    select_topic = wdg.Dropdown(options=list(zip(topics_labels, topics_ids, strict=True)), value=0)
     select_topic.observe(_on_select_topic, names="value")
     select_topic_header = wdg.HTML("<b>Select a topic</b>:")
     select_topic_widget = wdg.HBox([select_topic_header, select_topic])

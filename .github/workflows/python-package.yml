@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12", "3.14"]
+        python-version: ["3.11", "3.12", "3.15"]
 
     steps:
       - uses: actions/checkout@v7
@@ -59,7 +59,7 @@ jobs:
           coverage xml
       # Every matrix job runs the same suite, so one upload is enough. The
       # action ends with a `final` call that closes the commit on Codacy, so
-      # uploading from all five would race: the first `final` wins and the
+      # uploading from all of them would race: the first `final` wins and the
       # rest are dropped.
       - name: Reporting coverage to Codacy
         if: matrix.python-version == '3.12'

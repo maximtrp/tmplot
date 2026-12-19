@@ -7,7 +7,7 @@ name = "tmplot"
 dynamic = ["version"]
 description = "Visualization of Topic Modeling Results"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
@@ -19,11 +19,10 @@ keywords = [
 ]
 classifiers = [
     "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Topic :: Text Processing :: General",
 ]
@@ -43,7 +42,8 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest", "coverage", "build", "twine"]
-models = ["tomotopy>=0.8.0", "gensim", "bitermplus>=1.0"]
+# gensim 4.4.0 has no wheels for Python 3.14+ and does not compile there.
+models = ["tomotopy>=0.8.0", "gensim; python_version < '3.14'", "bitermplus>=1.0"]
 
 [tool.setuptools.dynamic]
 version = {attr = "tmplot.__version__"}
@@ -56,7 +56,7 @@ log_cli_date_format = "%Y-%m-%d %H:%M:%S"
 
 [tool.ruff]
 line-length = 120
-target-version = "py39"
+target-version = "py311"
 extend-exclude = ["build", "dist", "temp", "docs"]
 
 [tool.ruff.lint]
@@ -68,8 +68,7 @@ select = [
 ignore = [
     "E501",    # the formatter's job
     "PLC0415", # optional-model imports are deliberately local
-    # `X | None` is only a runtime type on 3.10+; the package supports 3.9
-    # and the annotations stay introspectable for docs tooling.
+    # The codebase consistently uses `Optional` and `Union`.
     "UP007",
     "UP045",
     # The re-export noqa markers in __init__.py are for pyflakes/prospector,

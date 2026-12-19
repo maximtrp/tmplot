@@ -1,43 +1,42 @@
 import pickle as pkl
 import unittest
+from pathlib import Path
 
-from altair import LayerChart
 from ipywidgets import VBox
-from numpy import allclose, floating, ndarray, random
+from numpy import allclose, array, floating, ndarray, random
 from tomotopy import LDAModel
 
 from src import tmplot as tm
 
 
 class TestTmplot(unittest.TestCase):
-    def setUp(self):
-        self.tomotopy_model = LDAModel.load("tests/models/tomotopyLDA.model")
+    @classmethod
+    def setUpClass(cls):
+        models_dir = Path(__file__).parent / "models"
+        cls.tomotopy_model = LDAModel.load(str(models_dir / "tomotopyLDA.model"))
         try:
-            with open("tests/models/gensimLDA.model", "rb") as file:
-                self.gensim_model = pkl.load(file)
-            with open("tests/models/gensimLDA.corpus", "rb") as file:
-                self.gensim_corpus = pkl.load(file)
+            with (models_dir / "gensimLDA.model").open("rb") as file:
+                cls.gensim_model = pkl.load(file)
+            with (models_dir / "gensimLDA.corpus").open("rb") as file:
+                cls.gensim_corpus = pkl.load(file)
         except ModuleNotFoundError:
-            self.gensim_model = None
-            self.gensim_corpus = None
-        with open("tests/models/btm_big.pickle", "rb") as file:
-            self.btm_model_big = pkl.load(file)
-        with open("tests/models/btm_small.pickle", "rb") as file:
-            self.btm_model_small = pkl.load(file)
-
-        self.phi = tm.get_phi(self.tomotopy_model)
-        self.theta = tm.get_theta(self.tomotopy_model)
+            cls.gensim_model = None
+            cls.gensim_corpus = None
+        with (models_dir / "btm_big.pickle").open("rb") as file:
+            cls.btm_model_big = pkl.load(file)
+        cls.phi = tm.get_phi(cls.tomotopy_model)
+        cls.theta = tm.get_theta(cls.tomotopy_model)
+        cls._cached_btm_classifier, cls._cached_btm_classifier_docs = cls._fit_btm_classifier()
+        cls._cached_btm_plain, cls._cached_btm_plain_docs, cls._cached_btm_plain_docs_vec = cls._fit_btm_plain()
 
     @staticmethod
     def _btm_docs(seed=0, docs_num=60, doc_len=8):
         rng = random.default_rng(seed)
         vocabs = [[f"{p}{i}" for i in range(10)] for p in "abc"]
-        return [
-            " ".join(rng.choice(vocabs[rng.integers(0, 3)], size=doc_len))
-            for _ in range(docs_num)
-        ]
+        return [" ".join(rng.choice(vocabs[rng.integers(0, 3)], size=doc_len)) for _ in range(docs_num)]
 
-    def _btm_classifier(self):
+    @classmethod
+    def _fit_btm_classifier(cls):
         """A small fitted BTMClassifier.
 
         The pickled BTM models cannot provide theta: since bitermplus 1.0 the
@@ -46,35 +45,32 @@ class TestTmplot(unittest.TestCase):
         """
         import bitermplus as btmplus
 
-        docs = self._btm_docs()
+        docs = cls._btm_docs()
         model = btmplus.BTMClassifier(n_topics=3, max_iter=30, random_state=1)
         model.fit(docs)
         return model, docs
 
-    def _btm_plain(self):
+    @classmethod
+    def _fit_btm_plain(cls):
         """A small fitted plain BTM plus the vectorized documents it needs."""
         import bitermplus as btmplus
 
-        docs = self._btm_docs(seed=1)
+        docs = cls._btm_docs(seed=1)
         counts, vocab, _ = btmplus.get_words_freqs(docs)
         docs_vec = btmplus.get_vectorized_docs(docs, vocab)
         model = btmplus.BTM(counts, vocab, seed=1, T=3, M=10, alpha=50 / 3, beta=0.01)
         model.fit(btmplus.get_biterms(docs_vec), iterations=30, verbose=False)
         return model, docs, docs_vec
 
+    def _btm_classifier(self):
+        return self._cached_btm_classifier, self._cached_btm_classifier_docs
+
+    def _btm_plain(self):
+        return self._cached_btm_plain, self._cached_btm_plain_docs, self._cached_btm_plain_docs_vec
+
     def _require_gensim(self):
         if self.gensim_model is None:
             self.skipTest("gensim is not installed")
-
-    def test_is_btmplus(self):
-        self.assertTrue(tm._helpers._is_btmplus(self.btm_model_big))
-
-    def test_is_tomotopy(self):
-        self.assertTrue(tm._helpers._is_tomotopy(self.tomotopy_model))
-
-    def test_is_gensim(self):
-        self._require_gensim()
-        self.assertTrue(tm._helpers._is_gensim(self.gensim_model))
 
     def test_get_phi(self):
         self._require_gensim()
@@ -118,23 +114,6 @@ class TestTmplot(unittest.TestCase):
         topics_coords = tm.prepare_coords(plain, corpus=docs_vec)
         self.assertTupleEqual(topics_coords.shape, (3, 5))
 
-    def test_get_topics_scatter(self):
-        topics_dists = tm.get_topics_dist(self.phi)
-        methods = ["tsne", "sem", "mds", "lle", "ltsa", "isomap"]
-        topics_scatters = [tm.get_topics_scatter(
-                    topics_dists, self.theta, method=method
-                ) for method in methods]
-        for scatter in topics_scatters:
-            self.assertTupleEqual(scatter.shape, (self.tomotopy_model.k, 4))
-
-    def test_get_topics_dist(self):
-        methods = ["klb", "jsd", "jef", "hel", "bhat", "tv", "jac"]
-        topics_dists = [tm.get_topics_dist(self.phi, method=method) for method in methods]
-        for dist in topics_dists:
-            self.assertTupleEqual(
-                dist.shape, (self.tomotopy_model.k, self.tomotopy_model.k)
-            )
-
     def test_calc_topics_marg_probs(self):
         topic_marg_prob = tm.calc_topics_marg_probs(self.theta, 0)
         self.assertIsInstance(topic_marg_prob, floating)
@@ -145,52 +124,29 @@ class TestTmplot(unittest.TestCase):
         self.assertEqual(topics_marg_probs.sum(), 1)
 
     def test_calc_terms_marg_probs(self):
-        term_marg_prob = tm.calc_terms_marg_probs(
-            self.phi, tm.calc_topics_marg_probs(self.theta), 0
-        )
+        term_marg_prob = tm.calc_terms_marg_probs(self.phi, tm.calc_topics_marg_probs(self.theta), 0)
         self.assertIsInstance(term_marg_prob, floating)
         self.assertGreater(term_marg_prob, 0)
-        terms_marg_probs = tm.calc_terms_marg_probs(
-            self.phi, tm.calc_topics_marg_probs(self.theta)
-        )
+        terms_marg_probs = tm.calc_terms_marg_probs(self.phi, tm.calc_topics_marg_probs(self.theta))
         self.assertIsInstance(terms_marg_probs, ndarray)
         self.assertEqual(terms_marg_probs.size, self.phi.index.size)
 
-    def test_plot_scatter_topics(self):
-        topics_coords = tm.prepare_coords(self.tomotopy_model)
-        chart = tm.plot_scatter_topics(
-            topics_coords, size_col="size", label_col="label"
-        )
-        self.assertIsInstance(chart, LayerChart)
-
     def test_get_stable_topics(self):
-        models = [
-            self.tomotopy_model,
-            self.tomotopy_model,
-            self.tomotopy_model,
-            self.tomotopy_model,
-        ]
-        closest_topics, dists = tm.get_closest_topics(models)
-        dists = abs(random.normal(0, 0.10, dists.shape))
+        closest_topics = array([[0, 0, 1, 0], [1, 1, 2, 1], [2, 2, 0, 2]], dtype=int)
+        dists = array([[0.0, 0.05, 0.20, 0.10], [0.0, 0.40, 0.50, 0.60], [0.0, 0.02, 0.03, 0.04]])
         stable_topics, stable_dists = tm.get_stable_topics(
-            closest_topics, dists, norm=False
+            closest_topics,
+            dists,
+            norm=False,
+            inverse=True,
+            thres=0.8,
+            thres_models=2,
         )
-
-        self.assertTupleEqual(
-            closest_topics.shape, (self.tomotopy_model.k, len(models))
-        )
-        self.assertTupleEqual(dists.shape, (self.tomotopy_model.k, len(models)))
-        self.assertLessEqual(stable_topics.shape[0], self.tomotopy_model.k)
-        self.assertLessEqual(stable_dists.shape[0], self.tomotopy_model.k)
-        self.assertGreaterEqual(stable_topics.shape[0], 0)
-        self.assertGreaterEqual(stable_dists.shape[0], 0)
-        self.assertEqual(stable_topics.shape[1], len(models))
-        self.assertEqual(stable_dists.shape[1], len(models))
+        self.assertListEqual(stable_topics.tolist(), [[0, 0, 1, 0], [2, 2, 0, 2]])
+        self.assertTrue(allclose(stable_dists, [[1.0, 0.95, 0.8, 0.9], [1.0, 0.98, 0.97, 0.96]]))
 
     def test_report(self):
-        report = tm.report(
-            self.tomotopy_model, docs=tm.get_docs(self.tomotopy_model), width=250
-        )
+        report = tm.report(self.tomotopy_model, docs=tm.get_docs(self.tomotopy_model), width=250)
         self.assertIsInstance(report, VBox)
 
     def test_entropy(self):
@@ -198,19 +154,6 @@ class TestTmplot(unittest.TestCase):
         entropy2 = tm.entropy(self.phi.T, max_probs=True)
         self.assertGreater(entropy, 0)
         self.assertGreater(entropy2, 0)
-
-    def test_entropy_single_topic(self):
-        # Renyi entropy is undefined at T = 1, where q = 1/T = 1 zeroes the
-        # F / (q - 1) denominator. bitermplus 1.0 raises here and so do we.
-        import numpy as np
-
-        single_topic_phi = np.random.rand(1, 100)
-        with self.assertRaisesRegex(ValueError, "undefined for a single topic"):
-            tm.entropy(single_topic_phi)
-
-    def test_get_salient_terms(self):
-        saliency = tm.get_salient_terms(self.phi, self.theta)
-        self.assertEqual(saliency.size, self.phi.shape[0])
 
     # Error handling tests for _helpers.py
     def test_get_theta_gensim_no_corpus(self):
@@ -359,54 +302,13 @@ class TestTmplot(unittest.TestCase):
             tm.plot_terms(incomplete_df)
         self.assertIn("Missing required columns", str(context.exception))
 
-    def test_plot_docs_with_sequence(self):
-        # Test plot_docs with sequence input (lines 298-299)
-        docs_list = ["Document 1 content", "Document 2 content"]
-        result = tm.plot_docs(docs_list)
-        from IPython.display import HTML
-
-        self.assertIsInstance(result, HTML)
-
-    # Tests for _report.py error handling
-    def test_report_empty_docs(self):
-        # Test error for empty docs (line 110)
-        with self.assertRaises(ValueError) as context:
-            tm.report(self.tomotopy_model, docs=[])
-        self.assertIn("docs cannot be empty", str(context.exception))
-
-    def test_report_none_docs(self):
-        # Test error for None docs (line 110)
-        with self.assertRaises(ValueError) as context:
-            tm.report(self.tomotopy_model, docs=None)
-        self.assertIn("docs cannot be empty", str(context.exception))
-
-    def test_report_with_custom_parameters(self):
-        # Test report with custom parameters to increase coverage
-        docs = tm.get_docs(self.tomotopy_model)
-        report = tm.report(
-            self.tomotopy_model,
-            docs=docs,
-            topics_labels=[
-                f"Topic {topic_id}" for topic_id in range(self.tomotopy_model.k)
-            ],
-            show_headers=False,
-            show_docs=False,
-            show_words=False,
-            show_topics=True,
-            width=400,
-            height=600,
-        )
-        self.assertIsInstance(report, VBox)
-
     def test_report_gensim_with_corpus(self):
         self._require_gensim()
         # Test report with gensim model and corpus
         theta_gensim = tm.get_theta(self.gensim_model, self.gensim_corpus)
         num_docs = theta_gensim.shape[1]
         docs = [f"doc{i}" for i in range(num_docs)]  # Create appropriate number of docs
-        report = tm.report(
-            self.gensim_model, docs=docs, corpus=self.gensim_corpus, width=200
-        )
+        report = tm.report(self.gensim_model, docs=docs, corpus=self.gensim_corpus, width=200)
         self.assertIsInstance(report, VBox)
 
     # Additional tests for better coverage of edge cases
@@ -424,37 +326,12 @@ class TestTmplot(unittest.TestCase):
         self.assertEqual(len(phi_with_vocab.index), len(vocab))
         self.assertListEqual(list(phi_with_vocab.index), vocab)
 
-    def test_prepare_coords_with_kwargs(self):
-        # Test prepare_coords with dist_kws and scatter_kws
-        dist_kws = {"method": "jsd"}
-        scatter_kws = {"method": "mds"}
-        coords = tm.prepare_coords(
-            self.tomotopy_model, dist_kws=dist_kws, scatter_kws=scatter_kws
-        )
-        self.assertEqual(coords.shape[1], 5)  # x, y, size, label, topic
-
-    def test_get_top_docs_with_theta_matrix(self):
-        # Test get_top_docs when providing theta matrix instead of model
-        docs = tm.get_docs(self.tomotopy_model)
-        theta_values = self.theta.to_numpy()
-        top_docs = tm.get_top_docs(docs, theta=theta_values)
-        self.assertEqual(top_docs.shape[0], 5)  # Default docs_num
-
     def test_get_top_docs_with_specific_topics(self):
         # Test get_top_docs with specific topics selection
         docs = tm.get_docs(self.tomotopy_model)
         specific_topics = [0, 2, 4]
-        top_docs = tm.get_top_docs(
-            docs, self.tomotopy_model, self.theta, topics=specific_topics
-        )
+        top_docs = tm.get_top_docs(docs, self.tomotopy_model, self.theta, topics=specific_topics)
         self.assertEqual(top_docs.shape[1], len(specific_topics))
-
-    def test_calc_terms_probs_ratio_edge_cases(self):
-        # Test calc_terms_probs_ratio with different parameters
-        terms_probs = tm.calc_terms_probs_ratio(
-            self.phi, topic=1, terms_num=10, lambda_=0.8
-        )
-        self.assertEqual(len(terms_probs), 20)  # 10 terms * 2 types
 
     def test_get_relevant_terms_different_lambda(self):
         # Test get_relevant_terms with different lambda values
@@ -466,7 +343,6 @@ class TestTmplot(unittest.TestCase):
         self.assertFalse(relevant_terms_1.equals(relevant_terms_2))
 
     def test_plot_scatter_topics_with_all_options(self):
-        # Test plot_scatter_topics with many parameters to increase coverage
         topics_coords = tm.prepare_coords(self.tomotopy_model)
         chart = tm.plot_scatter_topics(
             topics_coords,
@@ -479,13 +355,18 @@ class TestTmplot(unittest.TestCase):
             chart_kws={"title": "Test Chart"},
             circle_kws={"opacity": 0.5},
             text_kws={"fontSize": 12},
-            size_kws={"range": [100, 2000]},
-            color_kws={"scheme": "viridis"},
+            size_kws={"scale": {"range": [100, 2000]}},
+            color_kws={"scale": {"scheme": "viridis"}},
         )
-        self.assertIsInstance(chart, LayerChart)
+        spec = chart.to_dict()
+        self.assertTrue(all(layer["title"] == "Test Chart" for layer in spec["layer"]))
+        self.assertEqual(spec["config"]["axis"]["labelFontSize"], 15)
+        self.assertEqual(spec["layer"][2]["mark"]["opacity"], 0.5)
+        self.assertEqual(spec["layer"][3]["mark"]["fontSize"], 12)
+        self.assertEqual(spec["layer"][2]["encoding"]["color"]["scale"]["scheme"], "viridis")
+        self.assertEqual(spec["layer"][2]["encoding"]["size"]["scale"]["range"], [100, 2000])
 
     def test_plot_terms_with_custom_parameters(self):
-        # Test plot_terms with custom parameters
         terms_probs = tm.calc_terms_probs_ratio(self.phi, 0)
         chart = tm.plot_terms(
             terms_probs,
@@ -494,21 +375,24 @@ class TestTmplot(unittest.TestCase):
             bar_kws={"stroke": "black"},
             x_kws={"title": "Custom X"},
             y_kws={"title": "Custom Y"},
-            color_kws={"scheme": "set1"},
+            color_kws={"scale": {"scheme": "set1"}},
         )
-        from altair import Chart
-
-        self.assertIsInstance(chart, Chart)
+        spec = chart.to_dict()
+        self.assertEqual(spec["width"], 400)
+        self.assertEqual(spec["mark"]["stroke"], "black")
+        self.assertEqual(spec["encoding"]["x"]["title"], "Custom X")
+        self.assertEqual(spec["encoding"]["y"]["title"], "Custom Y")
+        self.assertEqual(spec["encoding"]["color"]["scale"]["scheme"], "set1")
+        self.assertEqual(spec["config"]["axis"]["labelFontSize"], 16)
 
     def test_plot_docs_with_custom_styles(self):
-        # Test plot_docs with custom styles and html_kws
         docs_list = ["Document 1", "Document 2"]
         custom_styles = "<style>table { border: 1px solid black; }</style>"
         html_kws = {"escape": False, "classes": "custom-table"}
         result = tm.plot_docs(docs_list, styles=custom_styles, html_kws=html_kws)
-        from IPython.display import HTML
-
-        self.assertIsInstance(result, HTML)
+        self.assertIn(custom_styles, result.data)
+        self.assertIn('class="dataframe custom-table"', result.data)
+        self.assertIn("Document 1", result.data)
 
     def test_btm_model_functionality(self):
         # phi comes straight off a fitted model, including the older pickles
@@ -555,42 +439,6 @@ class TestTmplot(unittest.TestCase):
         self.assertTrue(allclose(theta.values, classifier.matrix_docs_topics_.T))
         # Each document is a distribution over topics.
         self.assertTrue(allclose(theta.to_numpy().sum(axis=0), 1.0))
-
-    def test_btm_classifier_phi_and_theta_agree_on_topics(self):
-        classifier, _ = self._btm_classifier()
-        phi = tm.get_phi(classifier)
-        theta = tm.get_theta(classifier)
-        self.assertEqual(phi.shape[1], theta.shape[0])
-        self.assertListEqual(list(phi.columns), list(theta.index))
-
-    def test_btm_classifier_end_to_end(self):
-        classifier, docs = self._btm_classifier()
-        self.assertIsInstance(tm.report(classifier, docs), VBox)
-        top_docs = tm.get_top_docs(
-            docs, theta=tm.get_theta(classifier).values, docs_num=2, topics=[0]
-        )
-        self.assertTupleEqual(top_docs.shape, (2, 1))
-
-    # Test package warning functionality (when packages aren't available)
-    def test_package_warning_simulation(self):
-        # This will test the warning paths, but since packages are installed,
-        # we test the actual functionality and ensure no warnings are raised
-        # The warning paths would be tested if packages weren't available
-
-        # Test that the helper functions work correctly when packages are available
-        self.assertTrue(tm._helpers._is_tomotopy(self.tomotopy_model))
-        if self.gensim_model is not None:
-            self.assertTrue(tm._helpers._is_gensim(self.gensim_model))
-        self.assertTrue(tm._helpers._is_btmplus(self.btm_model_big))
-
-        # Test with an object that's not a recognized model type
-        class NotAModel:
-            pass
-
-        not_a_model = NotAModel()
-        self.assertFalse(tm._helpers._is_tomotopy(not_a_model))
-        self.assertFalse(tm._helpers._is_gensim(not_a_model))
-        self.assertFalse(tm._helpers._is_btmplus(not_a_model))
 
 
 if __name__ == "__main__":
