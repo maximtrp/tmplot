@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from typing import Optional, Union
 
 from altair import (
-    AxisConfig,
     Chart,
     Color,
     LayerChart,
@@ -137,10 +136,10 @@ def plot_scatter_topics(
         circle_enc_kws = {
             "x": X(**x_kws),
             "y": Y(**y_kws),
-            "size": Size(size_col, **size_kws)
-            if size_col and not data[size_col].isna().any()
-            else value(500),
+            "size": Size(size_col, **size_kws) if size_col and not data[size_col].isna().any() else value(500),
         }
+    else:
+        circle_enc_kws = dict(circle_enc_kws)
 
     if not topic_col:
         topic_col = "topic"
@@ -167,6 +166,8 @@ def plot_scatter_topics(
             "text": Text(topic_col),
             "size": value(font_size),
         }
+    else:
+        text_enc_kws = dict(text_enc_kws)
 
     # Tooltips initialization
     tooltips = []
@@ -186,9 +187,7 @@ def plot_scatter_topics(
 
     rule = base.mark_rule().encode(y="average(y)", color=value("gray"), size=value(0.2))
 
-    rule2 = base.mark_rule().encode(
-        x="average(x)", color=value("gray"), size=value(0.2)
-    )
+    rule2 = base.mark_rule().encode(x="average(x)", color=value("gray"), size=value(0.2))
 
     points = base.mark_circle(**circle_kws).encode(**circle_enc_kws)
 
@@ -196,12 +195,14 @@ def plot_scatter_topics(
 
     return (
         (rule + rule2 + points + text)
-        .configure_axis(labelFontSize=font_size, titleFontSize=font_size, grid=False)
-        .configure(axis=AxisConfig(disable=True))
-        .configure_view(stroke="transparent", strokeWidth=0)
-        .configure_legend(
-            orient="bottom", labelFontSize=font_size, titleFontSize=font_size
+        .configure_axis(
+            disable=True,
+            labelFontSize=font_size,
+            titleFontSize=font_size,
+            grid=False,
         )
+        .configure_view(stroke="transparent", strokeWidth=0)
+        .configure_legend(orient="bottom", labelFontSize=font_size, titleFontSize=font_size)
     )
 
 
@@ -274,9 +275,7 @@ def plot_terms(
         .mark_bar(**bar_kws)
         .encode(x=X(x_col, **x_kws), y=Y(y_col, **y_kws), color=Color(**color_kws))
         .configure_axis(labelFontSize=font_size, titleFontSize=font_size)
-        .configure_legend(
-            labelFontSize=font_size, titleFontSize=font_size, columns=1, labelLimit=250
-        )
+        .configure_legend(labelFontSize=font_size, titleFontSize=font_size, columns=1, labelLimit=250)
     )
 
 
@@ -303,10 +302,7 @@ def plot_docs(
         Topic documents.
     """
     if styles is None:
-        styles = (
-            "<style>table td{text-align: left !important}"
-            + "table th{text-align: center !important}</style>"
-        )
+        styles = "<style>table td{text-align: left !important}" + "table th{text-align: center !important}</style>"
     if html_kws is None:
         # html_kws = {'classes': 'plot'}
         html_kws = {}
