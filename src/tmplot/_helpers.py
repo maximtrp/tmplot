@@ -348,6 +348,8 @@ def get_top_docs(
         raise ValueError("theta must be a 2D topics x documents matrix")
     if len(docs) != theta.shape[1]:
         raise ValueError("docs length must match theta documents dimension")
+    if not isinstance(docs_num, (int, np.integer)) or isinstance(docs_num, (bool, np.bool_)):
+        raise TypeError("docs_num must be an integer")
     if docs_num <= 0:
         raise ValueError("docs_num must be positive")
 
@@ -365,18 +367,19 @@ def get_top_docs(
         topics_idx = arange(topics_num)
     else:
         topics_idx = array(topics)
+        if topics_idx.ndim != 1 or topics_idx.size == 0:
+            raise ValueError("topics must be a non-empty 1D sequence")
+        if not all(isinstance(x, (int, np.integer)) and not isinstance(x, bool) for x in topics_idx):
+            raise TypeError("topics must contain integer indices")
         out_of_range = topics_idx[(topics_idx < 0) | (topics_idx >= topics_num)]
         if out_of_range.size:
             raise IndexError(
-                f"topics contains indices outside [0, {topics_num - 1}]: "
-                f"{sorted(set(out_of_range.tolist()))}"
+                f"topics contains indices outside [0, {topics_num - 1}]: {sorted(set(out_of_range.tolist()))}"
             )
     return concat((_select_docs(docs, theta, x) for x in topics_idx), axis=1)
 
 
-def calc_topics_marg_probs(
-    theta: Union[DataFrame, ndarray], topic_id: Optional[int] = None
-) -> ndarray:
+def calc_topics_marg_probs(theta: Union[DataFrame, ndarray], topic_id: Optional[int] = None) -> ndarray:
     """Calculate marginal topics probabilities.
 
     Parameters
@@ -449,9 +452,7 @@ def calc_terms_marg_probs(
     if not np.isfinite(p_t_arr).all() or np.any(p_t_arr < 0):
         raise ValueError("p_t must contain finite non-negative values")
     if phi_arr.shape[1] != p_t_arr.shape[0]:
-        raise ValueError(
-            f"phi topics dimension {phi_arr.shape[1]} must match p_t length {p_t_arr.shape[0]}"
-        )
+        raise ValueError(f"phi topics dimension {phi_arr.shape[1]} must match p_t length {p_t_arr.shape[0]}")
 
     p_t_sum = p_t_arr.sum()
     if p_t_sum <= 0:
@@ -487,10 +488,10 @@ def get_salient_terms(phi: ndarray, theta: ndarray) -> ndarray:
     theta = array(theta, dtype=float)
     if phi.size == 0 or theta.size == 0:
         raise ValueError("phi and theta matrices cannot be empty")
+    if phi.ndim != 2 or theta.ndim != 2:
+        raise ValueError("phi and theta must be 2D matrices")
     if phi.shape[1] != theta.shape[0]:
-        raise ValueError(
-            f"phi topics dimension {phi.shape[1]} must match theta topics dimension {theta.shape[0]}"
-        )
+        raise ValueError(f"phi topics dimension {phi.shape[1]} must match theta topics dimension {theta.shape[0]}")
 
     p_t = calc_topics_marg_probs(theta)
     p_w = calc_terms_marg_probs(phi, p_t)
@@ -530,11 +531,7 @@ def _calc_relevance(
         raise ValueError("phi must be a 2D words x topics matrix")
     if not 0 <= topic < phi_arr.shape[1]:
         raise IndexError("topic is out of bounds")
-    topic_probs = (
-        np.full(phi_arr.shape[1], 1 / phi_arr.shape[1])
-        if p_t is None
-        else array(p_t, dtype=float)
-    )
+    topic_probs = np.full(phi_arr.shape[1], 1 / phi_arr.shape[1]) if p_t is None else array(p_t, dtype=float)
     if topic_probs.ndim != 1 or topic_probs.shape[0] != phi_arr.shape[1]:
         raise ValueError("p_t length must match the number of topics")
     p_marg = calc_terms_marg_probs(phi_arr, topic_probs)
@@ -585,6 +582,17 @@ def calc_terms_probs_ratio(
     """
     if not 0 <= lambda_ <= 1:
         raise ValueError("lambda_ must be between 0 and 1")
+    if not isinstance(terms_num, (int, np.integer)) or isinstance(terms_num, (bool, np.bool_)):
+        raise TypeError("terms_num must be an integer")
+    if terms_num <= 0:
+        raise ValueError("terms_num must be positive")
+    phi_arr = array(phi)
+    if phi_arr.ndim != 2:
+        raise ValueError("phi must be a 2D words x topics matrix")
+    if not isinstance(topic, (int, np.integer)) or isinstance(topic, (bool, np.bool_)):
+        raise TypeError("topic must be an integer")
+    if not 0 <= topic < phi_arr.shape[1]:
+        raise IndexError("topic is out of bounds")
     p_cond_name = "Conditional term probability, p(w | t)"
     p_cond = (
         phi.iloc[:, topic].rename(p_cond_name)
